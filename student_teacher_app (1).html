@@ -1,0 +1,176 @@
+<!-- student_teacher_app: Full Working Flask App with HTML Frontend -->
+
+# ------------------------------
+# app.py (Backend Flask App)
+# ------------------------------
+
+from flask import Flask, render_template, request, redirect, url_for, flash
+from flask_sqlalchemy import SQLAlchemy
+from datetime import datetime
+import os
+
+app = Flask(__name__)
+app.secret_key = 'secret'
+app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///db.sqlite3'
+app.config['UPLOAD_FOLDER'] = 'static/uploads'
+os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
+db = SQLAlchemy(app)
+
+# -------------------
+# Database Models
+# -------------------
+
+class User(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    email = db.Column(db.String(120), unique=True)
+    password = db.Column(db.String(120))
+    role = db.Column(db.String(10))
+
+class Feedback(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    email = db.Column(db.String(120))
+    subject = db.Column(db.String(100))
+    content = db.Column(db.Text)
+    rating = db.Column(db.Integer)
+    date = db.Column(db.DateTime, default=datetime.utcnow)
+
+class Assignment(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    email = db.Column(db.String(120))
+    filename = db.Column(db.String(120))
+    date = db.Column(db.DateTime, default=datetime.utcnow)
+
+class Attendance(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    email = db.Column(db.String(120))
+    date = db.Column(db.Date, default=datetime.today)
+
+# -------------------
+# Routes
+# -------------------
+
+@app.route('/', methods=['GET', 'POST'])
+def home():
+    return render_template("index.html")
+
+@app.route('/login', methods=['POST'])
+def login():
+    email = request.form['email']
+    password = request.form['password']
+    role = request.form['role']
+    
+    user = User.query.filter_by(email=email, password=password, role=role).first()
+    if user:
+        flash(f"Logged in as {role} ({email})", "success")
+    else:
+        flash("Login failed. User not found.", "danger")
+    return redirect(url_for('home'))
+
+@app.route('/feedback', methods=['POST'])
+def feedback():
+    email = request.form['email']
+    subject = request.form['subject']
+    content = request.form['content']
+    rating = int(request.form['rating'])
+    fb = Feedback(email=email, subject=subject, content=content, rating=rating)
+    db.session.add(fb)
+    db.session.commit()
+    flash("Feedback submitted successfully.", "success")
+    return redirect(url_for('home'))
+
+@app.route('/assignment', methods=['POST'])
+def assignment():
+    file = request.files['file']
+    email = request.form['email']
+    if file:
+        path = os.path.join(app.config['UPLOAD_FOLDER'], file.filename)
+        file.save(path)
+        a = Assignment(email=email, filename=file.filename)
+        db.session.add(a)
+        db.session.commit()
+        flash("Assignment uploaded.", "success")
+    return redirect(url_for('home'))
+
+@app.route('/attendance', methods=['POST'])
+def attendance():
+    email = request.form['email']
+    a = Attendance(email=email)
+    db.session.add(a)
+    db.session.commit()
+    flash("Attendance marked.", "info")
+    return redirect(url_for('home'))
+
+if __name__ == '__main__':
+    with app.app_context():
+        db.create_all()
+    app.run(debug=True)
+
+
+<!-- ---------------------------- -->
+<!-- templates/index.html (UI) -->
+<!-- ---------------------------- -->
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Student-Teacher App</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body class="bg-light">
+  <div class="container py-5">
+    <h2 class="text-center mb-4">Student-Teacher App</h2>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          <div class="alert alert-{{ category }}">{{ message }}</div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    <!-- Login Form -->
+    <form method="POST" action="/login" class="card p-4 mb-4">
+      <h4>Login</h4>
+      <input type="email" name="email" class="form-control mb-2" placeholder="Email" required>
+      <input type="password" name="password" class="form-control mb-2" placeholder="Password" required>
+      <select name="role" class="form-select mb-2">
+        <option value="student">Student</option>
+        <option value="teacher">Teacher</option>
+      </select>
+      <button class="btn btn-primary">Login</button>
+    </form>
+
+    <!-- Feedback -->
+    <form method="POST" action="/feedback" class="card p-4 mb-4">
+      <h4>Feedback</h4>
+      <input type="email" name="email" class="form-control mb-2" placeholder="Email" required>
+      <input type="text" name="subject" class="form-control mb-2" placeholder="Subject" required>
+      <textarea name="content" class="form-control mb-2" placeholder="What did you understand?" required></textarea>
+      <select name="rating" class="form-select mb-2">
+        <option value="1">1 - Poor</option>
+        <option value="2">2 - Fair</option>
+        <option value="3">3 - Good</option>
+        <option value="4">4 - Very Good</option>
+        <option value="5">5 - Excellent</option>
+      </select>
+      <button class="btn btn-success">Submit Feedback</button>
+    </form>
+
+    <!-- Assignment Upload -->
+    <form method="POST" action="/assignment" enctype="multipart/form-data" class="card p-4 mb-4">
+      <h4>Upload Assignment</h4>
+      <input type="email" name="email" class="form-control mb-2" placeholder="Email" required>
+      <input type="file" name="file" class="form-control mb-2" required>
+      <button class="btn btn-info">Upload</button>
+    </form>
+
+    <!-- Attendance -->
+    <form method="POST" action="/attendance" class="card p-4">
+      <h4>Mark Attendance</h4>
+      <input type="email" name="email" class="form-control mb-2" placeholder="Email" required>
+      <button class="btn btn-warning">Mark Present</button>
+    </form>
+  </div>
+</body>
+</html>
